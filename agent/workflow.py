@@ -32,7 +32,7 @@ def create_quality_workflow(
     def detect_intent(state: AgentState) -> AgentState:
         match = LOT_ID_PATTERN.search(state["query"])
         if match is None:
-            raise ValueError("Query must contain a lot identifier such as LOT-000901")
+            raise ValueError("请输入有效的生产批次编号，例如 LOT-000901。")
         return {
             "intent": "lot_quality_analysis",
             "lot_id": match.group(0).upper(),

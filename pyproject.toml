@@ -40,6 +40,7 @@ extend-exclude = ["frontend"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+allowed-confusables = ["，", "：", "；", "（", "）", "～"]
 
 [tool.ruff.format]
 quote-style = "double"

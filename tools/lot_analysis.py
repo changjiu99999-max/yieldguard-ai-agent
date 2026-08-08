@@ -34,7 +34,7 @@ def _query_lot_analysis(session: Session, lot_id: str) -> LotAnalysis:
         .where(Lot.id == lot_id)
     ).one_or_none()
     if lot_row is None:
-        raise LotNotFoundError(f"Lot {lot_id} was not found")
+        raise LotNotFoundError(f"未找到生产批次 {lot_id}，请检查批次编号是否正确。")
 
     defect_rows = session.execute(
         select(

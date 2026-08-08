@@ -22,8 +22,8 @@ class Settings(BaseSettings):
     app_port: int = 8000
     log_level: str = "INFO"
 
-    database_url: str = "postgresql+psycopg://yieldguard:yieldguard_dev@localhost:5432/yieldguard"
-    redis_url: str = "redis://localhost:6379/0"
+    database_url: str = "postgresql+psycopg://yieldguard:yieldguard_dev@127.0.0.1:5432/yieldguard"
+    redis_url: str = "redis://127.0.0.1:6379/0"
 
     llm_provider: Literal["deterministic", "openai"] = "deterministic"
     llm_model: str = "gpt-4.1-mini"

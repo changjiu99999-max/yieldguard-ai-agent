@@ -52,6 +52,62 @@ SELECT
     END
 FROM generated;
 
+INSERT INTO material_lot (
+    id, material_code, supplier_code, received_at,
+    incoming_quality_score, moisture_pct
+)
+SELECT
+    'ML-' || LPAD(n::text, 6, '0'),
+    CASE
+        WHEN n <= 40 OR n > 120 THEN 'SOLDER-PASTE-X'
+        WHEN n <= 80 THEN 'BARE-BOARD-A'
+        ELSE 'COMPONENT-KIT-B'
+    END,
+    'SUP-' || LPAD((((n - 1) % 5) + 1)::text, 2, '0'),
+    CASE
+        WHEN n > 120
+            THEN '2026-01-18T00:00:00Z'::timestamptz + (n - 121) * INTERVAL '30 minutes'
+        ELSE '2025-11-01T00:00:00Z'::timestamptz + n * INTERVAL '6 hours'
+    END,
+    CASE
+        WHEN n BETWEEN 36 AND 40 THEN 70 + (n % 7)
+        WHEN n > 120 THEN 90 + (n % 5)
+        ELSE 96 + (n % 4)
+    END,
+    CASE
+        WHEN n BETWEEN 36 AND 40 THEN 0.24 + (n % 5) * 0.01
+        WHEN n > 120 THEN 0.08 + (n % 3) * 0.01
+        ELSE 0.04 + (n % 4) * 0.01
+    END
+FROM generate_series(1, 140) AS n;
+
+WITH lot_context AS (
+    SELECT l.id, SUBSTRING(l.id FROM 5)::integer AS lot_number
+    FROM lot l
+), usage_seed AS (
+    SELECT
+        id AS lot_id,
+        CASE
+            WHEN lot_number BETWEEN 851 AND 870 THEN 121 + (lot_number - 851)
+            WHEN lot_number > 900 AND lot_number % 3 = 2 THEN 36 + (lot_number % 5)
+            ELSE 1 + ((lot_number - 1) % 35)
+        END AS material_number,
+        'solder_paste' AS usage_role
+    FROM lot_context
+    UNION ALL
+    SELECT id, 41 + ((lot_number - 1) % 40), 'bare_board'
+    FROM lot_context
+    UNION ALL
+    SELECT id, 81 + ((lot_number - 1) % 40), 'component_set'
+    FROM lot_context
+)
+INSERT INTO lot_material_usage (lot_id, material_lot_id, usage_role)
+SELECT
+    lot_id,
+    'ML-' || LPAD(material_number::text, 6, '0'),
+    usage_role
+FROM usage_seed;
+
 WITH lot_context AS (
     SELECT
         l.*,
@@ -134,11 +190,95 @@ JOIN machine m ON m.code = CASE
     ELSE 'AOI-01'
 END;
 
+WITH lot_context AS (
+    SELECT
+        l.*,
+        SUBSTRING(l.id FROM 5)::integer AS lot_number
+    FROM lot l
+), measurements AS (
+    SELECT
+        l.id AS lot_id,
+        s.id AS station_id,
+        m.id AS machine_id,
+        CASE s.code
+            WHEN 'SMT' THEN 'solder_paste_inspection'
+            WHEN 'REFLOW' THEN 'thermal_profile'
+            WHEN 'AOI' THEN 'optical_inspection'
+            ELSE 'functional_test'
+        END AS inspection_type,
+        CASE
+            WHEN s.code = 'SMT' THEN 'paste_deposit_height_um'
+            WHEN s.code = 'REFLOW' THEN 'peak_temperature_c'
+            WHEN s.code = 'AOI' AND l.lot_number BETWEEN 871 AND 900
+                THEN 'solder_joint_acceptance_pct'
+            WHEN s.code = 'AOI' THEN 'false_call_rate_pct'
+            ELSE 'functional_pass_rate_pct'
+        END AS metric_name,
+        CASE
+            WHEN s.code = 'SMT' AND l.lot_number > 900 AND l.lot_number % 3 = 2 THEN 70
+            WHEN s.code = 'SMT' THEN 100
+            WHEN s.code = 'REFLOW' AND l.lot_number > 900 AND l.lot_number % 3 = 0 THEN 268
+            WHEN s.code = 'REFLOW' THEN 245
+            WHEN s.code = 'AOI' AND l.lot_number BETWEEN 871 AND 900 THEN 88
+            WHEN s.code = 'AOI' AND l.lot_number > 900 AND l.lot_number % 3 = 1 THEN 8.4
+            WHEN s.code = 'AOI' THEN 1.1
+            ELSE ROUND((l.good_units::numeric / l.total_units) * 100, 2)
+        END::double precision AS numeric_value,
+        CASE
+            WHEN s.code = 'SMT' THEN 80
+            WHEN s.code = 'REFLOW' THEN 235
+            WHEN s.code = 'AOI' AND l.lot_number BETWEEN 871 AND 900 THEN 95
+            WHEN s.code = 'AOI' THEN 0
+            ELSE 95
+        END::double precision AS lower_spec,
+        CASE
+            WHEN s.code = 'SMT' THEN 120
+            WHEN s.code = 'REFLOW' THEN 250
+            WHEN s.code = 'AOI' AND l.lot_number BETWEEN 871 AND 900 THEN 100
+            WHEN s.code = 'AOI' THEN 3
+            ELSE 100
+        END::double precision AS upper_spec,
+        l.started_at + s.sequence * INTERVAL '5 minutes' + INTERVAL '30 seconds'
+            AS inspected_at
+    FROM lot_context l
+    CROSS JOIN station s
+    JOIN machine m ON m.code = CASE
+        WHEN l.lot_number > 900 AND l.lot_number % 3 = 1 AND s.code = 'AOI' THEN 'AOI-02'
+        ELSE s.code || '-' || LPAD((((l.lot_number + s.sequence) % 2) + 1)::text, 2, '0')
+    END
+    WHERE l.lot_number NOT BETWEEN 851 AND 870 OR s.code = 'TEST'
+)
+INSERT INTO inspection_result (
+    lot_id, station_id, machine_id, inspection_type, metric_name,
+    numeric_value, lower_spec, upper_spec, result, inspected_at
+)
+SELECT
+    lot_id,
+    station_id,
+    machine_id,
+    inspection_type,
+    metric_name,
+    numeric_value,
+    lower_spec,
+    upper_spec,
+    CASE
+        WHEN numeric_value BETWEEN lower_spec AND upper_spec THEN 'pass'
+        ELSE 'fail'
+    END,
+    inspected_at
+FROM measurements;
+
 DO $$
 DECLARE
     lot_count INTEGER;
     low_yield_count INTEGER;
     threshold_violation_count INTEGER;
+    material_lot_count INTEGER;
+    material_usage_count INTEGER;
+    inspection_count INTEGER;
+    failed_inspection_count INTEGER;
+    sparse_inspection_lot_count INTEGER;
+    singleton_material_lot_count INTEGER;
 BEGIN
     SELECT COUNT(*) INTO lot_count FROM lot;
     SELECT COUNT(*) INTO low_yield_count
@@ -153,10 +293,41 @@ BEGIN
             AND (parameters->>'material_moisture_pct')::numeric > 0.15)
         OR (parameters ? 'peak_temperature_c'
             AND (parameters->>'peak_temperature_c')::numeric > 250);
+    SELECT COUNT(*) INTO material_lot_count FROM material_lot;
+    SELECT COUNT(*) INTO material_usage_count FROM lot_material_usage;
+    SELECT COUNT(*) INTO inspection_count FROM inspection_result;
+    SELECT COUNT(*) INTO failed_inspection_count FROM inspection_result WHERE result = 'fail';
+    SELECT COUNT(*) INTO sparse_inspection_lot_count
+    FROM (
+        SELECT l.id
+        FROM lot l
+        LEFT JOIN inspection_result i ON i.lot_id = l.id
+        GROUP BY l.id
+        HAVING COUNT(i.id) < 2
+    ) sparse_lots;
+    SELECT COUNT(*) INTO singleton_material_lot_count
+    FROM (
+        SELECT m.id
+        FROM material_lot m
+        JOIN lot_material_usage u ON u.material_lot_id = m.id
+        GROUP BY m.id
+        HAVING COUNT(*) = 1
+    ) singleton_material_lots;
 
-    IF lot_count <> 1000 OR low_yield_count <> 100 OR threshold_violation_count <> 100 THEN
-        RAISE EXCEPTION 'Invalid seed counts: lots=%, low_yield=%, threshold_violations=%',
-            lot_count, low_yield_count, threshold_violation_count;
+    IF lot_count <> 1000
+        OR low_yield_count <> 100
+        OR threshold_violation_count <> 100
+        OR material_lot_count <> 140
+        OR material_usage_count <> 3000
+        OR inspection_count <> 3940
+        OR failed_inspection_count <> 230
+        OR sparse_inspection_lot_count <> 20
+        OR singleton_material_lot_count <> 20 THEN
+        RAISE EXCEPTION 'Invalid seed counts: lots=%, low_yield=%, threshold_violations=%, material_lots=%, usages=%, inspections=%, failed_inspections=%, sparse_lots=%, singleton_materials=%',
+            lot_count, low_yield_count, threshold_violation_count,
+            material_lot_count, material_usage_count, inspection_count,
+            failed_inspection_count, sparse_inspection_lot_count,
+            singleton_material_lot_count;
     END IF;
 END $$;
 

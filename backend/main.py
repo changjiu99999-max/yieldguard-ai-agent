@@ -6,7 +6,13 @@ from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
 from agent.workflow import run_quality_analysis
+from database.quality_data import (
+    QualityContextNotFoundError,
+    get_data_summary,
+    get_quality_context,
+)
 from models.quality import AgentReport, AnalysisRequest
+from models.quality_context import DataSummaryResponse, QualityContextResponse
 from tools.lot_analysis import LotNotFoundError
 
 
@@ -34,6 +40,38 @@ def health() -> HealthResponse:
     return HealthResponse(status="ok", service="yieldguard")
 
 
+@app.get(
+    "/api/v1/lots/{lot_id}/quality-context",
+    response_model=QualityContextResponse,
+    tags=["quality-data"],
+)
+def quality_context(lot_id: str) -> QualityContextResponse:
+    try:
+        return get_quality_context(lot_id)
+    except QualityContextNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except SQLAlchemyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="制造数据库暂时不可用，请稍后重试。",
+        ) from exc
+
+
+@app.get(
+    "/api/v1/data/summary",
+    response_model=DataSummaryResponse,
+    tags=["quality-data"],
+)
+def data_summary() -> DataSummaryResponse:
+    try:
+        return get_data_summary()
+    except SQLAlchemyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="制造数据库暂时不可用，请稍后重试。",
+        ) from exc
+
+
 @app.post("/api/v1/analyze", response_model=AgentReport, tags=["analysis"])
 def analyze(request: AnalysisRequest) -> AgentReport:
     try:
@@ -48,5 +86,5 @@ def analyze(request: AnalysisRequest) -> AgentReport:
     except SQLAlchemyError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Manufacturing database is unavailable",
+            detail="制造数据库暂时不可用，请稍后重试。",
         ) from exc

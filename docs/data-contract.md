@@ -6,6 +6,8 @@
 - Timestamps are stored as `TIMESTAMPTZ` and synthetic seed values are UTC.
 - Yield is calculated as `good_units / total_units * 100` and reported as a percent.
 - Temperatures are Celsius, speeds are metres/minute, and offsets are millimetres.
+- Incoming quality scores use a 0-100 scale; higher values indicate stronger incoming results.
+- Moisture values use percentage points as recorded by incoming inspection equipment.
 
 ## Core entities
 
@@ -15,6 +17,30 @@
 - `machine`: equipment assigned to a station.
 - `process_event`: time-stamped raw JSONB process parameters.
 - `defect`: aggregated defect observation, severity, source equipment, and confidence.
+- `material_lot`: received supplier material with observable incoming quality measurements.
+- `lot_material_usage`: many-to-many traceability between production lots and consumed material lots.
+- `inspection_result`: numeric station inspection, specification window, and observed disposition.
+
+## Material traceability
+
+Each production lot references material through `lot_material_usage`. `usage_role`
+identifies how the material was consumed, currently `solder_paste`, `bare_board`, or
+`component_set`. A material lot can be consumed by many production lots, which enables
+future history-based analysis without encoding a conclusion in the business data.
+
+`lot.material_batch` remains required for the v0.1.0 API and Tool contract. It is a
+legacy compatibility field and is not removed or reinterpreted in Work Package A.
+
+## Inspection observations
+
+Each `inspection_result` belongs to one production lot, station, and machine. Its
+`numeric_value` is compared with `lower_spec` and `upper_spec`; `result` is the
+observable inspection disposition (`pass` or `fail`). A disposition is not a root-cause
+label and does not establish why a measurement fell outside specification.
+
+Seed inspection types are solder-paste inspection, thermal-profile inspection,
+optical inspection, and functional test. Sparse histories are represented by genuinely
+missing earlier inspection rows rather than a special status or scenario field.
 
 ## Observable engineering signatures
 
@@ -27,3 +53,7 @@ The business schema stores no target or precomputed abnormality columns. The Too
 derives parameter findings at query time from these limits, and the Agent treats the
 result as evidence for a candidate rather than proof of causation. Hidden synthetic
 targets exist only behind the evaluation boundary.
+
+The material and inspection tables follow the same rule: they store measurements,
+traceability, specification limits, and inspection outcomes only. Hidden targets remain
+exclusively under `evaluation/`.
