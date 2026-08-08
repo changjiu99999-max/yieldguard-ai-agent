@@ -23,6 +23,8 @@ button:disabled { opacity: 0.6; cursor: wait; }
 .report-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-top: 20px; }
 h2 { margin-top: 0; font-size: 17px; color: #54d6af; }
 li { margin: 10px 0; color: #c9d8d4; line-height: 1.5; }
+.scalar-value, .empty-value { margin: 0; color: #c9d8d4; line-height: 1.5; }
+.scalar-value { overflow-wrap: anywhere; }
 @media (max-width: 700px) {
   .query-row { flex-direction: column; }
   button { padding: 14px; }
