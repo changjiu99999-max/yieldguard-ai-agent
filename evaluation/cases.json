@@ -1,0 +1,98 @@
+[
+  {
+    "case_id": "normal-001",
+    "query": "Analyze the quality of lot LOT-000001",
+    "lot_id": "LOT-000001",
+    "expected_anomaly_type": null,
+    "expected_yield_min": 99.0,
+    "expected_evidence_station": null
+  },
+  {
+    "case_id": "normal-120",
+    "query": "Is LOT-000120 safe to continue monitoring?",
+    "lot_id": "LOT-000120",
+    "expected_anomaly_type": null,
+    "expected_yield_min": 99.0,
+    "expected_evidence_station": null
+  },
+  {
+    "case_id": "normal-450",
+    "query": "Provide a yield summary for LOT-000450",
+    "lot_id": "LOT-000450",
+    "expected_anomaly_type": null,
+    "expected_yield_min": 99.0,
+    "expected_evidence_station": null
+  },
+  {
+    "case_id": "machine-drift-901",
+    "query": "Investigate the yield loss in LOT-000901",
+    "lot_id": "LOT-000901",
+    "expected_anomaly_type": "machine_drift",
+    "expected_yield_max": 95.0,
+    "expected_evidence_station": "AOI"
+  },
+  {
+    "case_id": "material-902",
+    "query": "Find the possible root cause for LOT-000902",
+    "lot_id": "LOT-000902",
+    "expected_anomaly_type": "material_issue",
+    "expected_yield_max": 95.0,
+    "expected_evidence_station": "SMT"
+  },
+  {
+    "case_id": "process-shift-903",
+    "query": "Analyze process evidence for LOT-000903",
+    "lot_id": "LOT-000903",
+    "expected_anomaly_type": "process_parameter_shift",
+    "expected_yield_max": 95.0,
+    "expected_evidence_station": "REFLOW"
+  },
+  {
+    "case_id": "machine-drift-904",
+    "query": "Which machine should be checked for LOT-000904?",
+    "lot_id": "LOT-000904",
+    "expected_anomaly_type": "machine_drift",
+    "expected_yield_max": 95.0,
+    "expected_evidence_station": "AOI"
+  },
+  {
+    "case_id": "material-905",
+    "query": "Generate corrective actions for LOT-000905",
+    "lot_id": "LOT-000905",
+    "expected_anomaly_type": "material_issue",
+    "expected_yield_max": 95.0,
+    "expected_evidence_station": "SMT"
+  },
+  {
+    "case_id": "process-shift-906",
+    "query": "Explain the abnormal result for LOT-000906",
+    "lot_id": "LOT-000906",
+    "expected_anomaly_type": "process_parameter_shift",
+    "expected_yield_max": 95.0,
+    "expected_evidence_station": "REFLOW"
+  },
+  {
+    "case_id": "material-998",
+    "query": "Analyze LOT-000998 using only recorded evidence",
+    "lot_id": "LOT-000998",
+    "expected_anomaly_type": "material_issue",
+    "expected_yield_max": 95.0,
+    "expected_evidence_station": "SMT"
+  },
+  {
+    "case_id": "process-shift-999",
+    "query": "What changed in LOT-000999?",
+    "lot_id": "LOT-000999",
+    "expected_anomaly_type": "process_parameter_shift",
+    "expected_yield_max": 95.0,
+    "expected_evidence_station": "REFLOW"
+  },
+  {
+    "case_id": "machine-drift-1000",
+    "query": "Recommend containment for LOT-001000",
+    "lot_id": "LOT-001000",
+    "expected_anomaly_type": "machine_drift",
+    "expected_yield_max": 95.0,
+    "expected_evidence_station": "AOI"
+  }
+]
