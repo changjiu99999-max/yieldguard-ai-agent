@@ -17,13 +17,7 @@ CREATE TABLE lot (
     started_at TIMESTAMPTZ NOT NULL,
     completed_at TIMESTAMPTZ,
     total_units INTEGER NOT NULL CHECK (total_units > 0),
-    good_units INTEGER NOT NULL CHECK (good_units >= 0 AND good_units <= total_units),
-    anomaly_type VARCHAR(64),
-    CONSTRAINT lot_anomaly_type_check CHECK (
-        anomaly_type IS NULL OR anomaly_type IN (
-            'machine_drift', 'material_issue', 'process_parameter_shift'
-        )
-    )
+    good_units INTEGER NOT NULL CHECK (good_units >= 0 AND good_units <= total_units)
 );
 
 CREATE TABLE station (
@@ -48,8 +42,7 @@ CREATE TABLE process_event (
     machine_id BIGINT NOT NULL REFERENCES machine(id),
     event_time TIMESTAMPTZ NOT NULL,
     event_type VARCHAR(64) NOT NULL,
-    parameters JSONB NOT NULL DEFAULT '{}'::jsonb,
-    is_anomaly BOOLEAN NOT NULL DEFAULT FALSE
+    parameters JSONB NOT NULL DEFAULT '{}'::jsonb
 );
 
 CREATE TABLE defect (
@@ -66,10 +59,8 @@ CREATE TABLE defect (
 );
 
 CREATE INDEX idx_lot_product ON lot(product_id);
-CREATE INDEX idx_lot_anomaly_type ON lot(anomaly_type);
 CREATE INDEX idx_machine_station ON machine(station_id);
 CREATE INDEX idx_process_event_lot_time ON process_event(lot_id, event_time);
-CREATE INDEX idx_process_event_anomaly ON process_event(lot_id) WHERE is_anomaly;
 CREATE INDEX idx_process_event_parameters ON process_event USING GIN(parameters);
 CREATE INDEX idx_defect_lot ON defect(lot_id);
 CREATE INDEX idx_defect_type ON defect(defect_type);

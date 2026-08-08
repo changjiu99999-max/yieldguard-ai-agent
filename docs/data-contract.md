@@ -10,17 +10,20 @@
 ## Core entities
 
 - `product`: manufactured SKU identity.
-- `lot`: production quantity, good quantity, material batch, and known synthetic label.
+- `lot`: production quantity, good quantity, and material batch.
 - `station`: ordered process step.
 - `machine`: equipment assigned to a station.
-- `process_event`: time-stamped JSONB process parameters and an anomaly flag.
+- `process_event`: time-stamped raw JSONB process parameters.
 - `defect`: aggregated defect observation, severity, source equipment, and confidence.
 
-## Synthetic anomaly signatures
+## Observable engineering signatures
 
-- `machine_drift`: anomalous AOI calibration offset on `AOI-02`.
-- `material_issue`: high material moisture and feeder alarms at SMT.
-- `process_parameter_shift`: reflow peak temperature and conveyor-speed shift.
+- AOI: calibration offset must remain from -0.10 to 0.10 mm; false-call rate <= 3%.
+- SMT: material moisture <= 0.15%; feeder alarm count must be zero.
+- Reflow: peak temperature 235-250 C; conveyor speed 0.80-0.90 m/min.
+- Test: pass rate >= 95%.
 
-`anomaly_type` is ground truth for synthetic evaluation only. A production system must
-not expose a label as evidence or assume correlation establishes causation.
+The business schema stores no target or precomputed abnormality columns. The Tool
+derives parameter findings at query time from these limits, and the Agent treats the
+result as evidence for a candidate rather than proof of causation. Hidden synthetic
+targets exist only behind the evaluation boundary.

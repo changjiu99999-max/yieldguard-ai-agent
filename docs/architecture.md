@@ -16,6 +16,19 @@ system. The tool owns database access and returns a typed `LotAnalysis`; the rep
 generator receives only that structure. This boundary makes data access testable and
 prevents an LLM from constructing arbitrary SQL.
 
+`LotAnalysis` contains only observable production facts: yield, defects, material
+batch, station, machine, raw process parameters, and explainable threshold findings.
+The business database has no root-cause target or precomputed abnormality flag.
+
+```text
+Agent prediction -----------------------> evaluation scorer
+                                                ^
+Hidden evaluation/ground_truth.json -----------|
+```
+
+Only code in `evaluation/` reads hidden targets. The backend container does not copy
+the evaluation directory, so production runtime has no filesystem path to them.
+
 The deterministic report generator is the offline default. `LLM_PROVIDER=openai`
 selects the LLM-backed implementation, which uses structured output and an explicit
 evidence-only prompt. Production provider approval, redaction, and tracing are outside

@@ -1,8 +1,12 @@
 # Evaluation baseline
 
-`cases.json` contains deterministic normal and anomalous lot scenarios. The checks
-cover anomaly classification, yield bands, evidence station attribution, and the
-presence of every required report section.
+`cases.json` contains only prompts and lot identifiers. `ground_truth.json` contains
+hidden root-cause, evidence, action-category, and yield targets. Only evaluation code
+loads the hidden file; Agent, Tool, and Workflow modules do not import or read it.
+
+The scorer compares Agent prediction against hidden targets and verifies root-cause
+category, action category, evidence grounding, yield boundaries, and all required
+report sections. It never reads a target label from the business database.
 
 With PostgreSQL running and seeded:
 

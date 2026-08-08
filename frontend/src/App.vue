@@ -7,6 +7,39 @@ const query = ref("Analyze lot LOT-000901");
 const report = ref(null);
 const error = ref("");
 const loading = ref(false);
+const listSections = [
+  { key: "Facts", title: "Facts" },
+  { key: "Evidence", title: "Evidence" },
+  { key: "Possible Root Cause", title: "Possible Root Cause" },
+  { key: "Recommended Action", title: "Recommended Action" },
+];
+const scalarSections = [
+  { key: "Predicted Root Cause", title: "Predicted Root Cause" },
+  { key: "Action Category", title: "Action Category" },
+];
+
+function normalizeReport(payload) {
+  return {
+    Facts: Array.isArray(payload.Facts)
+      ? payload.Facts.filter((item) => typeof item === "string")
+      : [],
+    Evidence: Array.isArray(payload.Evidence)
+      ? payload.Evidence.filter((item) => typeof item === "string")
+      : [],
+    "Possible Root Cause": Array.isArray(payload["Possible Root Cause"])
+      ? payload["Possible Root Cause"].filter((item) => typeof item === "string")
+      : [],
+    "Recommended Action": Array.isArray(payload["Recommended Action"])
+      ? payload["Recommended Action"].filter((item) => typeof item === "string")
+      : [],
+    "Predicted Root Cause":
+      typeof payload["Predicted Root Cause"] === "string"
+        ? payload["Predicted Root Cause"]
+        : "",
+    "Action Category":
+      typeof payload["Action Category"] === "string" ? payload["Action Category"] : "",
+  };
+}
 
 onMounted(async () => {
   try {
@@ -30,9 +63,9 @@ async function analyze() {
     });
     const body = await response.json();
     if (!response.ok) throw new Error(body.detail || "Analysis failed");
-    report.value = body;
+    report.value = normalizeReport(body);
   } catch (reason) {
-    error.value = reason.message;
+    error.value = reason instanceof Error ? reason.message : "Analysis failed";
   } finally {
     loading.value = false;
   }
@@ -54,18 +87,29 @@ async function analyze() {
       <div class="query-row">
         <input id="query" v-model="query" @keyup.enter="analyze" />
         <button :disabled="loading" @click="analyze">
-          {{ loading ? "Analyzing…" : "Analyze lot" }}
+          {{ loading ? "Analyzing..." : "Analyze lot" }}
         </button>
       </div>
       <p v-if="error" class="error">{{ error }}</p>
     </section>
 
     <section v-if="report" class="report-grid">
-      <article v-for="(items, title) in report" :key="title">
-        <h2>{{ title }}</h2>
+      <article v-for="section in listSections" :key="section.key">
+        <h2>{{ section.title }}</h2>
         <ul>
-          <li v-for="item in items" :key="item">{{ item }}</li>
+          <li
+            v-for="(item, index) in report[section.key]"
+            :key="`${section.key}-${index}`"
+          >
+            {{ item }}
+          </li>
         </ul>
+        <p v-if="report[section.key].length === 0" class="empty-value">Not available</p>
+      </article>
+
+      <article v-for="section in scalarSections" :key="section.key">
+        <h2>{{ section.title }}</h2>
+        <p class="scalar-value">{{ report[section.key] || "Not available" }}</p>
       </article>
     </section>
   </main>
