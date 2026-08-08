@@ -19,6 +19,9 @@ def test_seeded_database_and_business_tool() -> None:
         assert session.scalar(select(func.count()).select_from(ProcessEvent)) == 4000
         analysis = get_lot_analysis("LOT-000901", session=session)
 
-    assert analysis.anomaly_type == "machine_drift"
     assert analysis.yield_percent < 95
-    assert any(event.station == "AOI" and event.is_anomaly for event in analysis.process_evidence)
+    assert any(
+        event.station == "AOI"
+        and any(finding.status == "out_of_limit" for finding in event.parameter_findings)
+        for event in analysis.process_evidence
+    )

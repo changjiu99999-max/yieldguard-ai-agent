@@ -23,6 +23,7 @@ def test_workflow_calls_tool_and_generates_four_sections(anomalous_lot_analysis)
     assert result["report"].evidence
     assert result["report"].possible_root_cause
     assert result["report"].recommended_action
+    assert result["report"].predicted_root_cause == "machine_drift"
 
 
 def test_workflow_rejects_query_without_lot_id(anomalous_lot_analysis) -> None:

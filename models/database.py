@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -34,7 +34,6 @@ class Lot(Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     total_units: Mapped[int] = mapped_column(Integer)
     good_units: Mapped[int] = mapped_column(Integer)
-    anomaly_type: Mapped[str | None] = mapped_column(String(64), index=True)
 
     product: Mapped[Product] = relationship(back_populates="lots")
     process_events: Mapped[list["ProcessEvent"]] = relationship(back_populates="lot")
@@ -74,7 +73,6 @@ class ProcessEvent(Base):
     event_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     event_type: Mapped[str] = mapped_column(String(64))
     parameters: Mapped[dict[str, Any]] = mapped_column(JSONB)
-    is_anomaly: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
 
     lot: Mapped[Lot] = relationship(back_populates="process_events")
     station: Mapped[Station] = relationship()

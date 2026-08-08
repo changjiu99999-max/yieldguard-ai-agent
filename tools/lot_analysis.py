@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from database.session import session_scope
 from models.database import Defect, Lot, Machine, ProcessEvent, Product, Station
 from models.quality import DefectSummary, LotAnalysis, ProcessEvidence
+from tools.process_rules import evaluate_process_parameters
 
 
 class LotNotFoundError(LookupError):
@@ -22,21 +23,40 @@ class LotAnalysisInput(BaseModel):
 
 def _query_lot_analysis(session: Session, lot_id: str) -> LotAnalysis:
     lot_row = session.execute(
-        select(Lot, Product.sku).join(Product, Product.id == Lot.product_id).where(Lot.id == lot_id)
+        select(
+            Lot.id,
+            Product.sku.label("product_sku"),
+            Lot.material_batch,
+            Lot.total_units,
+            Lot.good_units,
+        )
+        .join(Product, Product.id == Lot.product_id)
+        .where(Lot.id == lot_id)
     ).one_or_none()
     if lot_row is None:
         raise LotNotFoundError(f"Lot {lot_id} was not found")
 
-    lot, product_sku = lot_row
     defect_rows = session.execute(
-        select(Defect, Station.code, Machine.code)
+        select(
+            Defect.defect_type,
+            Defect.quantity,
+            Defect.severity,
+            Station.code.label("station_code"),
+            Machine.code.label("machine_code"),
+        )
         .join(Station, Station.id == Defect.station_id)
         .outerjoin(Machine, Machine.id == Defect.machine_id)
         .where(Defect.lot_id == lot_id)
         .order_by(Defect.quantity.desc(), Defect.id)
     ).all()
     event_rows = session.execute(
-        select(ProcessEvent, Station.code, Machine.code)
+        select(
+            ProcessEvent.event_type,
+            ProcessEvent.parameters,
+            ProcessEvent.event_time,
+            Station.code.label("station_code"),
+            Machine.code.label("machine_code"),
+        )
         .join(Station, Station.id == ProcessEvent.station_id)
         .join(Machine, Machine.id == ProcessEvent.machine_id)
         .where(ProcessEvent.lot_id == lot_id)
@@ -45,30 +65,30 @@ def _query_lot_analysis(session: Session, lot_id: str) -> LotAnalysis:
 
     defects = [
         DefectSummary(
-            defect_type=defect.defect_type,
-            quantity=defect.quantity,
-            severity=defect.severity,
-            station=station_code,
-            machine=machine_code,
+            defect_type=row.defect_type,
+            quantity=row.quantity,
+            severity=row.severity,
+            station=row.station_code,
+            machine=row.machine_code,
         )
-        for defect, station_code, machine_code in defect_rows
+        for row in defect_rows
     ]
     evidence = [
         ProcessEvidence(
-            station=station_code,
-            machine=machine_code,
-            event_type=event.event_type,
-            is_anomaly=event.is_anomaly,
-            parameters=event.parameters,
+            station=row.station_code,
+            machine=row.machine_code,
+            event_type=row.event_type,
+            parameters=row.parameters,
+            parameter_findings=evaluate_process_parameters(row.station_code, row.parameters),
         )
-        for event, station_code, machine_code in event_rows
+        for row in event_rows
     ]
 
     return LotAnalysis(
-        lot_id=lot.id,
-        product_sku=product_sku,
-        anomaly_type=lot.anomaly_type,
-        yield_percent=round(lot.good_units / lot.total_units * 100, 2),
+        lot_id=lot_row.id,
+        product_sku=lot_row.product_sku,
+        material_batch=lot_row.material_batch,
+        yield_percent=round(lot_row.good_units / lot_row.total_units * 100, 2),
         defects=defects,
         stations=list(dict.fromkeys(item.station for item in evidence)),
         machines=list(dict.fromkeys(item.machine for item in evidence)),

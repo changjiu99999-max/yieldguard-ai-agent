@@ -3,6 +3,7 @@
 import pytest
 
 from models.quality import DefectSummary, LotAnalysis, ProcessEvidence
+from tools.process_rules import evaluate_process_parameters
 
 
 @pytest.fixture
@@ -10,7 +11,7 @@ def anomalous_lot_analysis() -> LotAnalysis:
     return LotAnalysis(
         lot_id="LOT-000901",
         product_sku="PCB-CTRL-A",
-        anomaly_type="machine_drift",
+        material_batch="MAT-021",
         yield_percent=92.38,
         defects=[
             DefectSummary(
@@ -28,8 +29,10 @@ def anomalous_lot_analysis() -> LotAnalysis:
                 station="AOI",
                 machine="AOI-02",
                 event_type="process_completed",
-                is_anomaly=True,
-                parameters={"calibration_offset_mm": 0.36},
+                parameters={"calibration_offset_mm": 0.36, "false_call_rate_pct": 8.4},
+                parameter_findings=evaluate_process_parameters(
+                    "AOI", {"calibration_offset_mm": 0.36, "false_call_rate_pct": 8.4}
+                ),
             )
         ],
     )
