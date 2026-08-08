@@ -2,7 +2,7 @@
 
 On first PostgreSQL container startup, `init/001_schema.sql` creates the pgvector
 extension and manufacturing schema. `init/002_seed_data.sql` then inserts exactly
-1,000 deterministic synthetic lots, 4,000 process events, 1,000 summarized defect
+1,000 deterministic synthetic lots, 4,000 process events, 1,400 observable defect
 records, 140 material lots, 3,000 material-usage links, and 3,940 inspection results.
 
 The business schema intentionally contains no synthetic root-cause label or
@@ -21,6 +21,16 @@ engineering thresholds by the analysis Tool at request time.
 
 These are data characteristics, not stored scenario or root-cause labels. The seed SQL
 derives `inspection_result.result` solely from numeric values and specification limits.
+
+## Work Package B.1 defect shape
+
+- The first 900 lots retain one low-volume observed defect record.
+- The final 100 lots contain five observed defect types distributed across production
+  stations and machines, allowing deterministic Pareto and concentration calculations.
+- Nine distinct defect types are present, and every seeded lot's summed defect quantity
+  equals its `total_units - good_units` count.
+- Defect rows contain observations only. No scenario, process abnormality, or root-cause
+  label is stored in the business schema.
 
 To recreate the seed database, remove only the Compose-managed `postgres_data`
 volume and start PostgreSQL again. This destroys local database data and should be

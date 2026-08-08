@@ -34,9 +34,12 @@ def test_quality_intelligence_model_columns() -> None:
 def test_business_models_contain_no_ground_truth_columns() -> None:
     forbidden_columns = {
         "anomaly_type",
+        "ground_truth",
+        "is_abnormal",
         "root_cause",
         "expected_root_cause",
         "is_anomaly",
+        "scenario_type",
     }
 
     for table in Base.metadata.tables.values():

@@ -153,10 +153,9 @@ JOIN machine m ON m.code = CASE
 END;
 
 WITH lot_context AS (
-    SELECT
-        l.*,
-        SUBSTRING(l.id FROM 5)::integer AS lot_number
+    SELECT l.*, SUBSTRING(l.id FROM 5)::integer AS lot_number
     FROM lot l
+    WHERE SUBSTRING(l.id FROM 5)::integer <= 900
 )
 INSERT INTO defect (
     lot_id, station_id, machine_id, defect_type, quantity,
@@ -166,29 +165,102 @@ SELECT
     l.id,
     s.id,
     m.id,
-    CASE
-        WHEN l.lot_number > 900 AND l.lot_number % 3 = 1 THEN 'inspection_false_reject'
-        WHEN l.lot_number > 900 AND l.lot_number % 3 = 2 THEN 'insufficient_solder'
-        WHEN l.lot_number > 900 AND l.lot_number % 3 = 0 THEN 'component_tombstone'
-        ELSE 'minor_cosmetic'
-    END,
+    'minor_cosmetic',
     l.total_units - l.good_units,
-    CASE WHEN l.lot_number <= 900 THEN 'low' ELSE 'high' END,
+    'low',
     l.completed_at,
     jsonb_build_object('synthetic', true, 'observation_source', 'simulator'),
-    CASE WHEN l.lot_number <= 900 THEN 0.82 ELSE 0.96 END
+    0.82
 FROM lot_context l
-JOIN station s ON s.code = CASE
-    WHEN l.lot_number > 900 AND l.lot_number % 3 = 2 THEN 'SMT'
-    WHEN l.lot_number > 900 AND l.lot_number % 3 = 0 THEN 'REFLOW'
-    ELSE 'AOI'
-END
-JOIN machine m ON m.code = CASE
-    WHEN l.lot_number > 900 AND l.lot_number % 3 = 1 THEN 'AOI-02'
-    WHEN l.lot_number > 900 AND l.lot_number % 3 = 2 THEN 'SMT-02'
-    WHEN l.lot_number > 900 AND l.lot_number % 3 = 0 THEN 'REFLOW-02'
-    ELSE 'AOI-01'
-END;
+JOIN station s ON s.code = 'AOI'
+JOIN machine m ON m.code = 'AOI-01';
+
+WITH lot_context AS (
+    SELECT
+        l.*,
+        SUBSTRING(l.id FROM 5)::integer AS lot_number,
+        l.total_units - l.good_units AS rejected_units
+    FROM lot l
+    WHERE SUBSTRING(l.id FROM 5)::integer > 900
+), allocations AS (
+    SELECT
+        l.*,
+        slot,
+        CASE l.lot_number % 4
+            WHEN 1 THEN (ARRAY[
+                'insufficient_solder', 'component_shift', 'solder_bridge',
+                'missing_component', 'functional_failure'
+            ])[slot]
+            WHEN 2 THEN (ARRAY[
+                'inspection_false_reject', 'missing_component', 'solder_bridge',
+                'cosmetic_scratch', 'open_circuit'
+            ])[slot]
+            WHEN 3 THEN (ARRAY[
+                'component_shift', 'solder_bridge', 'missing_component',
+                'open_circuit', 'cosmetic_scratch'
+            ])[slot]
+            ELSE (ARRAY[
+                'functional_failure', 'inspection_false_reject', 'insufficient_solder',
+                'solder_bridge', 'cosmetic_scratch'
+            ])[slot]
+        END AS defect_type,
+        CASE l.lot_number % 4
+            WHEN 1 THEN (ARRAY['SMT', 'SMT', 'REFLOW', 'AOI', 'TEST'])[slot]
+            WHEN 2 THEN (ARRAY['AOI', 'AOI', 'AOI', 'AOI', 'TEST'])[slot]
+            WHEN 3 THEN (ARRAY['SMT', 'REFLOW', 'AOI', 'TEST', 'AOI'])[slot]
+            ELSE (ARRAY['TEST', 'AOI', 'SMT', 'REFLOW', 'AOI'])[slot]
+        END AS station_code,
+        CASE l.lot_number % 4
+            WHEN 1 THEN (ARRAY['SMT-02', 'SMT-01', 'REFLOW-01', 'AOI-01', 'TEST-01'])[slot]
+            WHEN 2 THEN (ARRAY['AOI-02', 'AOI-02', 'AOI-02', 'AOI-02', 'TEST-01'])[slot]
+            WHEN 3 THEN (ARRAY['SMT-01', 'REFLOW-01', 'AOI-01', 'TEST-01', 'AOI-02'])[slot]
+            ELSE (ARRAY['TEST-02', 'AOI-02', 'SMT-02', 'REFLOW-02', 'AOI-01'])[slot]
+        END AS machine_code,
+        CASE l.lot_number % 4
+            WHEN 1 THEN (ARRAY[65, 15, 10, 6, 4])[slot]
+            WHEN 2 THEN (ARRAY[42, 22, 16, 12, 8])[slot]
+            WHEN 3 THEN (ARRAY[28, 24, 20, 16, 12])[slot]
+            ELSE (ARRAY[36, 26, 18, 12, 8])[slot]
+        END AS allocation_pct
+    FROM lot_context l
+    CROSS JOIN generate_series(1, 5) AS slot
+), quantity_allocations AS (
+    SELECT
+        allocations.*,
+        CASE
+            WHEN slot < 5
+                THEN FLOOR(rejected_units * allocation_pct / 100.0)::integer
+            ELSE rejected_units - SUM(
+                CASE
+                    WHEN slot < 5
+                        THEN FLOOR(rejected_units * allocation_pct / 100.0)::integer
+                    ELSE 0
+                END
+            ) OVER (PARTITION BY id)
+        END AS defect_quantity
+    FROM allocations
+)
+INSERT INTO defect (
+    lot_id, station_id, machine_id, defect_type, quantity,
+    severity, detected_at, metadata, confidence
+)
+SELECT
+    q.id,
+    s.id,
+    m.id,
+    q.defect_type,
+    q.defect_quantity,
+    CASE
+        WHEN q.defect_quantity >= 20 THEN 'high'
+        WHEN q.defect_quantity >= 10 THEN 'medium'
+        ELSE 'low'
+    END,
+    q.completed_at + q.slot * INTERVAL '1 second',
+    jsonb_build_object('synthetic', true, 'observation_source', 'simulator'),
+    0.90 + q.slot * 0.01
+FROM quantity_allocations q
+JOIN station s ON s.code = q.station_code
+JOIN machine m ON m.code = q.machine_code;
 
 WITH lot_context AS (
     SELECT
@@ -279,6 +351,10 @@ DECLARE
     failed_inspection_count INTEGER;
     sparse_inspection_lot_count INTEGER;
     singleton_material_lot_count INTEGER;
+    defect_record_count INTEGER;
+    distinct_defect_type_count INTEGER;
+    multi_defect_lot_count INTEGER;
+    defect_quantity_mismatch_count INTEGER;
 BEGIN
     SELECT COUNT(*) INTO lot_count FROM lot;
     SELECT COUNT(*) INTO low_yield_count
@@ -313,6 +389,23 @@ BEGIN
         GROUP BY m.id
         HAVING COUNT(*) = 1
     ) singleton_material_lots;
+    SELECT COUNT(*) INTO defect_record_count FROM defect;
+    SELECT COUNT(DISTINCT defect_type) INTO distinct_defect_type_count FROM defect;
+    SELECT COUNT(*) INTO multi_defect_lot_count
+    FROM (
+        SELECT lot_id
+        FROM defect
+        GROUP BY lot_id
+        HAVING COUNT(DISTINCT defect_type) >= 3
+    ) multi_defect_lots;
+    SELECT COUNT(*) INTO defect_quantity_mismatch_count
+    FROM (
+        SELECT l.id
+        FROM lot l
+        LEFT JOIN defect d ON d.lot_id = l.id
+        GROUP BY l.id, l.total_units, l.good_units
+        HAVING COALESCE(SUM(d.quantity), 0) <> l.total_units - l.good_units
+    ) mismatched_lots;
 
     IF lot_count <> 1000
         OR low_yield_count <> 100
@@ -322,12 +415,18 @@ BEGIN
         OR inspection_count <> 3940
         OR failed_inspection_count <> 230
         OR sparse_inspection_lot_count <> 20
-        OR singleton_material_lot_count <> 20 THEN
-        RAISE EXCEPTION 'Invalid seed counts: lots=%, low_yield=%, threshold_violations=%, material_lots=%, usages=%, inspections=%, failed_inspections=%, sparse_lots=%, singleton_materials=%',
+        OR singleton_material_lot_count <> 20
+        OR defect_record_count <> 1400
+        OR distinct_defect_type_count <> 9
+        OR multi_defect_lot_count <> 100
+        OR defect_quantity_mismatch_count <> 0 THEN
+        RAISE EXCEPTION 'Invalid seed counts: lots=%, low_yield=%, threshold_violations=%, material_lots=%, usages=%, inspections=%, failed_inspections=%, sparse_lots=%, singleton_materials=%, defects=%, defect_types=%, multi_defect_lots=%, defect_quantity_mismatches=%',
             lot_count, low_yield_count, threshold_violation_count,
             material_lot_count, material_usage_count, inspection_count,
             failed_inspection_count, sparse_inspection_lot_count,
-            singleton_material_lot_count;
+            singleton_material_lot_count, defect_record_count,
+            distinct_defect_type_count, multi_defect_lot_count,
+            defect_quantity_mismatch_count;
     END IF;
 END $$;
 

@@ -57,3 +57,15 @@ targets exist only behind the evaluation boundary.
 The material and inspection tables follow the same rule: they store measurements,
 traceability, specification limits, and inspection outcomes only. Hidden targets remain
 exclusively under `evaluation/`.
+
+## Defect analysis contract
+
+`GET /api/v1/lots/{lot_id}/defect-analysis` aggregates observable `defect` rows for one
+production lot. It returns total defect quantity, a quantity-descending defect Pareto,
+and station and machine distributions. Percentages use the lot's summed defect quantity
+as their denominator. Equal quantities use stable code-based secondary ordering.
+
+The final Pareto cumulative percentage is normalized to 100% when defects are present.
+An existing lot with no positive defect quantity returns empty distributions and null
+top items. Concentration fields describe where recorded defects were observed; they do
+not identify a root cause.

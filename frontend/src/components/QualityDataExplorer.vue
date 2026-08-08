@@ -1,7 +1,9 @@
 <script setup>
 import { nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import DefectParetoChart from "./DefectParetoChart.vue";
 import {
   FALLBACK_TEXT,
+  defectTypeLabels,
   formatDateTime,
   formatMetricValue,
   formatNumber,
@@ -11,6 +13,7 @@ import {
   labelFor,
   labelWithCode,
   localizeApiError,
+  machineLabels,
   materialCodeLabels,
   materialRoleLabels,
   productLabels,
@@ -26,6 +29,7 @@ const props = defineProps({
 
 const lotId = ref("LOT-000001");
 const qualityContext = ref(null);
+const defectAnalysis = ref(null);
 const datasetSummary = ref(null);
 const loadingLot = ref(false);
 const lotError = ref("");
@@ -34,6 +38,7 @@ const selectedSampleLotId = ref("");
 const lotSummarySection = ref(null);
 const materialSection = ref(null);
 const inspectionSection = ref(null);
+const defectSection = ref(null);
 let activeLotRequestController = null;
 let lotRequestSequence = 0;
 
@@ -78,6 +83,32 @@ const uatSamples = [
     target: "inspections",
   },
 ];
+const defectUatSamples = [
+  {
+    lotId: "LOT-000903",
+    label: "多缺陷样例",
+    description: "五种已记录缺陷分布在四个工站和五台设备。",
+    target: "defects",
+  },
+  {
+    lotId: "LOT-000901",
+    label: "单一缺陷集中样例",
+    description: "主要缺陷占当前批次已记录缺陷数量的65%。",
+    target: "defects",
+  },
+  {
+    lotId: "LOT-000902",
+    label: "工站/设备集中样例",
+    description: "已记录缺陷明显集中在同一工站和设备。",
+    target: "defects",
+  },
+  {
+    lotId: "LOT-000001",
+    label: "低缺陷样例",
+    description: "当前批次只有一种低数量缺陷记录。",
+    target: "defects",
+  },
+];
 const acceptanceChecks = [
   "批次基本信息正常显示",
   "三类物料用途正常显示",
@@ -87,6 +118,14 @@ const acceptanceChecks = [
   "合格/不合格状态容易区分",
   "数据概览正常显示",
   "检验历史不足案例可以识别",
+];
+const defectAcceptanceChecks = [
+  "缺陷总数量和缺陷类型数正常显示",
+  "主要缺陷一眼可见",
+  "缺陷帕累托分析容易理解",
+  "工站缺陷集中情况清楚",
+  "设备缺陷集中情况清楚",
+  "批次切换平滑且页面无闪烁",
 ];
 
 function stringOrFallback(value) {
@@ -143,6 +182,47 @@ function normalizeDatasetSummary(payload) {
   };
 }
 
+function clampPercentage(value) {
+  return numberOrNull(value) === null ? 0 : Math.min(100, Math.max(0, value));
+}
+
+function normalizeDefectAnalysis(payload) {
+  const pareto = Array.isArray(payload?.defect_pareto) ? payload.defect_pareto : [];
+  const stations = Array.isArray(payload?.station_distribution)
+    ? payload.station_distribution
+    : [];
+  const machines = Array.isArray(payload?.machine_distribution)
+    ? payload.machine_distribution
+    : [];
+  const normalizeParetoItem = (item) => ({
+    defect_type: stringOrFallback(item?.defect_type),
+    quantity: numberOrNull(item?.quantity) ?? 0,
+    percentage: clampPercentage(item?.percentage),
+    cumulative_percentage: clampPercentage(item?.cumulative_percentage),
+  });
+  const normalizeStationItem = (item) => ({
+    station: stringOrFallback(item?.station),
+    quantity: numberOrNull(item?.quantity) ?? 0,
+    percentage: clampPercentage(item?.percentage),
+  });
+  const normalizeMachineItem = (item) => ({
+    machine: stringOrFallback(item?.machine),
+    station: stringOrFallback(item?.station),
+    quantity: numberOrNull(item?.quantity) ?? 0,
+    percentage: clampPercentage(item?.percentage),
+  });
+  return {
+    lot_id: stringOrFallback(payload?.lot_id),
+    total_defect_quantity: numberOrNull(payload?.total_defect_quantity) ?? 0,
+    defect_pareto: pareto.map(normalizeParetoItem),
+    station_distribution: stations.map(normalizeStationItem),
+    machine_distribution: machines.map(normalizeMachineItem),
+    top_defect: payload?.top_defect ? normalizeParetoItem(payload.top_defect) : null,
+    top_station: payload?.top_station ? normalizeStationItem(payload.top_station) : null,
+    top_machine: payload?.top_machine ? normalizeMachineItem(payload.top_machine) : null,
+  };
+}
+
 function formatLotValue(field, value) {
   if (field.format === "percent") return formatPercent(value);
   if (field.format === "date") return formatDateTime(value);
@@ -171,6 +251,7 @@ function scrollToTarget(target) {
     "lot-summary": lotSummarySection,
     materials: materialSection,
     inspections: inspectionSection,
+    defects: defectSection,
   };
   targetSections[target]?.value?.scrollIntoView({
     behavior: "smooth",
@@ -206,20 +287,31 @@ async function loadLot(selectedLotId = lotId.value, scrollTarget = "lot-summary"
   loadingLot.value = true;
   lotError.value = "";
   try {
-    const response = await fetch(
-      `${props.apiUrl}/api/v1/lots/${encodeURIComponent(normalizedLotId)}/quality-context`,
-      { signal: requestController.signal },
-    );
-    const body = await response.json();
+    const encodedLotId = encodeURIComponent(normalizedLotId);
+    const [qualityResponse, defectResponse] = await Promise.all([
+      fetch(`${props.apiUrl}/api/v1/lots/${encodedLotId}/quality-context`, {
+        signal: requestController.signal,
+      }),
+      fetch(`${props.apiUrl}/api/v1/lots/${encodedLotId}/defect-analysis`, {
+        signal: requestController.signal,
+      }),
+    ]);
+    const [qualityBody, defectBody] = await Promise.all([
+      qualityResponse.json(),
+      defectResponse.json(),
+    ]);
     if (requestSequence !== lotRequestSequence) return;
-    if (!response.ok) {
-      lotError.value = localizeApiError(body?.detail, {
+    if (!qualityResponse.ok || !defectResponse.ok) {
+      const failedResponse = qualityResponse.ok ? defectResponse : qualityResponse;
+      const failedBody = qualityResponse.ok ? defectBody : qualityBody;
+      lotError.value = localizeApiError(failedBody?.detail, {
         lotId: normalizedLotId,
-        status: response.status,
+        status: failedResponse.status,
       });
       return;
     }
-    qualityContext.value = normalizeQualityContext(body);
+    qualityContext.value = normalizeQualityContext(qualityBody);
+    defectAnalysis.value = normalizeDefectAnalysis(defectBody);
     await nextTick();
     if (requestSequence === lotRequestSequence) scrollToTarget(scrollTarget);
   } catch (reason) {
@@ -268,6 +360,26 @@ onBeforeUnmount(() => activeLotRequestController?.abort());
     <div class="sample-grid">
       <button
         v-for="sample in uatSamples"
+        :key="sample.lotId"
+        type="button"
+        class="sample-card"
+        :class="{ selected: selectedSampleLotId === sample.lotId }"
+        :aria-pressed="selectedSampleLotId === sample.lotId"
+        @click="loadSample(sample)"
+      >
+        <strong>{{ sample.label }}</strong>
+        <span>{{ sample.lotId }}</span>
+        <small>{{ sample.description }}</small>
+      </button>
+    </div>
+  </section>
+
+  <section class="defect-samples">
+    <p class="section-kicker">缺陷分析验收路径</p>
+    <h3>缺陷分析验收样例</h3>
+    <div class="sample-grid">
+      <button
+        v-for="sample in defectUatSamples"
         :key="sample.lotId"
         type="button"
         class="sample-card"
@@ -419,6 +531,102 @@ onBeforeUnmount(() => activeLotRequestController?.abort());
         暂无检验记录。
       </p>
     </section>
+
+    <section ref="defectSection" class="data-section defect-analysis-section">
+      <p class="section-kicker">已记录缺陷统计事实</p>
+      <div class="inspection-title-row">
+        <h3>缺陷分析</h3>
+        <span class="record-count">生产批次：{{ defectAnalysis?.lot_id }}</span>
+      </div>
+      <p class="concentration-note">
+        本区域仅描述已记录缺陷的数量与集中程度，不作原因判断。
+      </p>
+
+      <template v-if="defectAnalysis && defectAnalysis.total_defect_quantity > 0">
+        <div class="defect-overview-grid">
+          <article>
+            <span>缺陷总数量</span>
+            <strong>{{ formatNumber(defectAnalysis.total_defect_quantity) }}</strong>
+          </article>
+          <article>
+            <span>缺陷类型数</span>
+            <strong>{{ defectAnalysis.defect_pareto.length }}</strong>
+          </article>
+          <article class="top-defect-card">
+            <span>主要缺陷</span>
+            <strong>{{ labelFor(defectTypeLabels, defectAnalysis.top_defect?.defect_type) }}</strong>
+          </article>
+          <article>
+            <span>主要缺陷占比</span>
+            <strong>{{ formatPercent(defectAnalysis.top_defect?.percentage) }}</strong>
+          </article>
+          <article>
+            <span>主要缺陷工站</span>
+            <strong>{{ labelFor(stationLabels, defectAnalysis.top_station?.station) }}</strong>
+          </article>
+          <article>
+            <span>主要缺陷设备</span>
+            <strong>{{ labelFor(machineLabels, defectAnalysis.top_machine?.machine) }}</strong>
+          </article>
+        </div>
+
+        <DefectParetoChart
+          :items="defectAnalysis.defect_pareto"
+          :total-quantity="defectAnalysis.total_defect_quantity"
+        />
+
+        <div class="distribution-grid">
+          <div class="defect-visual-block">
+            <h4>工站缺陷分布</h4>
+            <article
+              v-for="item in defectAnalysis.station_distribution"
+              :key="item.station"
+              class="distribution-item"
+            >
+              <div class="bar-heading">
+                <strong>{{ labelFor(stationLabels, item.station) }}</strong>
+                <span>{{ formatPercent(item.percentage) }}</span>
+              </div>
+              <div class="bar-track">
+                <span class="bar-fill station-fill" :style="{ width: `${item.percentage}%` }"></span>
+              </div>
+              <small>缺陷数量 {{ formatNumber(item.quantity) }}</small>
+            </article>
+          </div>
+
+          <div class="defect-visual-block">
+            <h4>设备缺陷分布</h4>
+            <article
+              v-for="item in defectAnalysis.machine_distribution"
+              :key="`${item.station}-${item.machine}`"
+              class="distribution-item"
+            >
+              <div class="bar-heading">
+                <strong>{{ labelFor(machineLabels, item.machine) }}</strong>
+                <span>{{ formatPercent(item.percentage) }}</span>
+              </div>
+              <div class="bar-track">
+                <span class="bar-fill machine-fill" :style="{ width: `${item.percentage}%` }"></span>
+              </div>
+              <small>
+                {{ labelFor(stationLabels, item.station) }} · 缺陷数量
+                {{ formatNumber(item.quantity) }}
+              </small>
+            </article>
+          </div>
+        </div>
+      </template>
+
+      <div
+        v-else-if="defectAnalysis"
+        class="defect-empty-state"
+        role="status"
+      >
+        <strong>当前批次暂无缺陷记录</strong>
+        <p>缺陷总数量为0，暂无缺陷类型、工站或设备分布。</p>
+      </div>
+      <p v-else class="empty-value">加载生产批次后可查看缺陷统计。</p>
+    </section>
   </template>
 
   <section class="acceptance-panel">
@@ -426,6 +634,16 @@ onBeforeUnmount(() => activeLotRequestController?.abort());
     <h3>第一阶段 / 工作包A 产品验收</h3>
     <p>请在页面实际确认后再手动勾选，系统不会自动判定通过。</p>
     <label v-for="item in acceptanceChecks" :key="item" class="check-row">
+      <input type="checkbox" />
+      <span>{{ item }}</span>
+    </label>
+  </section>
+
+  <section class="acceptance-panel defect-acceptance-panel">
+    <p class="section-kicker">人工验收</p>
+    <h3>第一阶段 / 工作包B.1 缺陷分析产品验收</h3>
+    <p>请根据页面中的可观察缺陷事实逐项确认，系统不会自动判定通过。</p>
+    <label v-for="item in defectAcceptanceChecks" :key="item" class="check-row">
       <input type="checkbox" />
       <span>{{ item }}</span>
     </label>

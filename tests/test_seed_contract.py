@@ -17,6 +17,10 @@ def test_seed_sql_guards_required_lot_counts() -> None:
     assert "failed_inspection_count <> 230" in seed_sql
     assert "sparse_inspection_lot_count <> 20" in seed_sql
     assert "singleton_material_lot_count <> 20" in seed_sql
+    assert "defect_record_count <> 1400" in seed_sql
+    assert "distinct_defect_type_count <> 9" in seed_sql
+    assert "multi_defect_lot_count <> 100" in seed_sql
+    assert "defect_quantity_mismatch_count <> 0" in seed_sql
 
 
 def test_business_schema_has_no_ground_truth_columns() -> None:
@@ -27,9 +31,12 @@ def test_business_schema_has_no_ground_truth_columns() -> None:
     seed_sql = seed_path.read_text(encoding="utf-8")
     forbidden_labels = {
         "anomaly_type",
+        "ground_truth",
+        "is_abnormal",
         "root_cause",
         "expected_root_cause",
         "is_anomaly",
+        "scenario_type",
     }
 
     for forbidden_label in forbidden_labels:

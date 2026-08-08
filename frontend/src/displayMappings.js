@@ -75,6 +75,23 @@ export const resultLabels = Object.freeze({
   fail: "不合格",
 });
 
+export const defectTypeLabels = Object.freeze({
+  inspection_false_reject: "AOI误判",
+  component_shift: "元件偏移",
+  solder_bridge: "焊锡桥连",
+  missing_component: "元件缺失",
+  insufficient_solder: "少锡",
+  open_circuit: "开路",
+  functional_failure: "功能测试失败",
+  cosmetic_scratch: "外观划伤",
+  minor_cosmetic: "轻微外观缺陷",
+  component_tombstone: "元器件立碑",
+});
+
+export const machineLabels = Object.freeze({
+  UNASSIGNED: "未关联设备",
+});
+
 const metricFormats = Object.freeze({
   placement_accuracy_mm: { unit: "mm", specification: "maximum" },
   material_moisture_pct: { unit: "%", specification: "maximum" },

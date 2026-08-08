@@ -5,6 +5,7 @@ from sqlalchemy import and_, func, or_, select
 
 from database.session import session_scope
 from models.database import (
+    Defect,
     InspectionResult,
     Lot,
     LotMaterialUsage,
@@ -24,6 +25,7 @@ def test_seeded_database_and_business_tool() -> None:
     with session_scope() as session:
         assert session.scalar(select(func.count()).select_from(Lot)) == 1000
         assert session.scalar(select(func.count()).select_from(ProcessEvent)) == 4000
+        assert session.scalar(select(func.count()).select_from(Defect)) == 1400
         assert session.scalar(select(func.count()).select_from(MaterialLot)) == 140
         assert session.scalar(select(func.count()).select_from(LotMaterialUsage)) == 3000
         assert session.scalar(select(func.count()).select_from(InspectionResult)) == 3940
@@ -96,6 +98,15 @@ def test_quality_intelligence_referential_integrity() -> None:
                 .select_from(InspectionResult)
                 .join(Machine, Machine.id == InspectionResult.machine_id)
                 .where(Machine.station_id != InspectionResult.station_id)
+            )
+            == 0
+        )
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(Defect)
+                .join(Machine, Machine.id == Defect.machine_id)
+                .where(Machine.station_id != Defect.station_id)
             )
             == 0
         )

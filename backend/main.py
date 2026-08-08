@@ -11,8 +11,10 @@ from database.quality_data import (
     get_data_summary,
     get_quality_context,
 )
+from models.defect_analysis import DefectAnalysis
 from models.quality import AgentReport, AnalysisRequest
 from models.quality_context import DataSummaryResponse, QualityContextResponse
+from tools.defect_analysis import DefectAnalysisNotFoundError, get_defect_analysis
 from tools.lot_analysis import LotNotFoundError
 
 
@@ -65,6 +67,23 @@ def quality_context(lot_id: str) -> QualityContextResponse:
 def data_summary() -> DataSummaryResponse:
     try:
         return get_data_summary()
+    except SQLAlchemyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="制造数据库暂时不可用，请稍后重试。",
+        ) from exc
+
+
+@app.get(
+    "/api/v1/lots/{lot_id}/defect-analysis",
+    response_model=DefectAnalysis,
+    tags=["quality-data"],
+)
+def defect_analysis(lot_id: str) -> DefectAnalysis:
+    try:
+        return get_defect_analysis(lot_id)
+    except DefectAnalysisNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except SQLAlchemyError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
