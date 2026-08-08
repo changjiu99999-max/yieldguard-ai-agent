@@ -1,0 +1,1 @@
+"""YieldGuard evaluation assets."""

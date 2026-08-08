@@ -1,0 +1,113 @@
+[
+  {
+    "lot_id": "LOT-000001",
+    "expected_root_cause": "no_abnormality",
+    "expected_evidence": [],
+    "expected_action_category": "standard_monitoring",
+    "expected_yield_min": 99.0
+  },
+  {
+    "lot_id": "LOT-000120",
+    "expected_root_cause": "no_abnormality",
+    "expected_evidence": [],
+    "expected_action_category": "standard_monitoring",
+    "expected_yield_min": 99.0
+  },
+  {
+    "lot_id": "LOT-000450",
+    "expected_root_cause": "no_abnormality",
+    "expected_evidence": [],
+    "expected_action_category": "standard_monitoring",
+    "expected_yield_min": 99.0
+  },
+  {
+    "lot_id": "LOT-000901",
+    "expected_root_cause": "machine_drift",
+    "expected_evidence": [
+      {"station": "AOI", "parameter": "calibration_offset_mm"},
+      {"station": "AOI", "parameter": "false_call_rate_pct"}
+    ],
+    "expected_action_category": "equipment_calibration_and_containment",
+    "expected_yield_max": 95.0
+  },
+  {
+    "lot_id": "LOT-000902",
+    "expected_root_cause": "material_issue",
+    "expected_evidence": [
+      {"station": "SMT", "parameter": "material_moisture_pct"},
+      {"station": "SMT", "parameter": "feeder_alarm_count"}
+    ],
+    "expected_action_category": "material_quarantine_and_inspection",
+    "expected_yield_max": 95.0
+  },
+  {
+    "lot_id": "LOT-000903",
+    "expected_root_cause": "process_parameter_shift",
+    "expected_evidence": [
+      {"station": "REFLOW", "parameter": "peak_temperature_c"},
+      {"station": "REFLOW", "parameter": "conveyor_speed_m_min"}
+    ],
+    "expected_action_category": "process_recipe_control",
+    "expected_yield_max": 95.0
+  },
+  {
+    "lot_id": "LOT-000904",
+    "expected_root_cause": "machine_drift",
+    "expected_evidence": [
+      {"station": "AOI", "parameter": "calibration_offset_mm"},
+      {"station": "AOI", "parameter": "false_call_rate_pct"}
+    ],
+    "expected_action_category": "equipment_calibration_and_containment",
+    "expected_yield_max": 95.0
+  },
+  {
+    "lot_id": "LOT-000905",
+    "expected_root_cause": "material_issue",
+    "expected_evidence": [
+      {"station": "SMT", "parameter": "material_moisture_pct"},
+      {"station": "SMT", "parameter": "feeder_alarm_count"}
+    ],
+    "expected_action_category": "material_quarantine_and_inspection",
+    "expected_yield_max": 95.0
+  },
+  {
+    "lot_id": "LOT-000906",
+    "expected_root_cause": "process_parameter_shift",
+    "expected_evidence": [
+      {"station": "REFLOW", "parameter": "peak_temperature_c"},
+      {"station": "REFLOW", "parameter": "conveyor_speed_m_min"}
+    ],
+    "expected_action_category": "process_recipe_control",
+    "expected_yield_max": 95.0
+  },
+  {
+    "lot_id": "LOT-000998",
+    "expected_root_cause": "material_issue",
+    "expected_evidence": [
+      {"station": "SMT", "parameter": "material_moisture_pct"},
+      {"station": "SMT", "parameter": "feeder_alarm_count"}
+    ],
+    "expected_action_category": "material_quarantine_and_inspection",
+    "expected_yield_max": 95.0
+  },
+  {
+    "lot_id": "LOT-000999",
+    "expected_root_cause": "process_parameter_shift",
+    "expected_evidence": [
+      {"station": "REFLOW", "parameter": "peak_temperature_c"},
+      {"station": "REFLOW", "parameter": "conveyor_speed_m_min"}
+    ],
+    "expected_action_category": "process_recipe_control",
+    "expected_yield_max": 95.0
+  },
+  {
+    "lot_id": "LOT-001000",
+    "expected_root_cause": "machine_drift",
+    "expected_evidence": [
+      {"station": "AOI", "parameter": "calibration_offset_mm"},
+      {"station": "AOI", "parameter": "false_call_rate_pct"}
+    ],
+    "expected_action_category": "equipment_calibration_and_containment",
+    "expected_yield_max": 95.0
+  }
+]
