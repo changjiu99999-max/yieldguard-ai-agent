@@ -230,6 +230,7 @@ jobs:
             http://127.0.0.1:8000/api/v1/lots/LOT-DOES-NOT-EXIST/quality-context
 
       - name: Run ephemeral pinned Playwright browser validation
+        timeout-minutes: 15
         shell: bash
         run: |
           set -euo pipefail
@@ -247,56 +248,73 @@ jobs:
 
           (async () => {
             const evidence = process.env.EVIDENCE_DIR;
-            const browser = await chromium.launch();
-            const results = [];
-            for (const profile of [
-              { name: "desktop", options: { viewport: { width: 1440, height: 1000 } } },
-              { name: "mobile", options: devices["iPhone 13"] },
-            ]) {
-              const context = await browser.newContext(profile.options);
-              await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
-              const page = await context.newPage();
-              const errors = [];
-              page.on("pageerror", error => errors.push(`pageerror: ${error.message}`));
-              page.on("console", message => {
-                if (message.type() === "error") errors.push(`console: ${message.text()}`);
-              });
-              const response = await page.goto("http://127.0.0.1:5173/", {
-                waitUntil: "networkidle",
-                timeout: 30000,
-              });
-              if (!response || !response.ok()) throw new Error(`${profile.name} navigation failed`);
-              await page.screenshot({
-                path: path.join(evidence, "browser", `${profile.name}.png`),
-                fullPage: true,
-              });
+            let browser;
+            try {
+              browser = await chromium.launch();
+              const results = [];
+              for (const profile of [
+                { name: "desktop", options: { viewport: { width: 1440, height: 1000 } } },
+                { name: "mobile", options: devices["iPhone 13"] },
+              ]) {
+                let context;
+                try {
+                  context = await browser.newContext(profile.options);
+                  await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
+                  const page = await context.newPage();
+                  const errors = [];
+                  page.on("pageerror", error => errors.push(`pageerror: ${error.message}`));
+                  page.on("console", message => {
+                    if (message.type() === "error") errors.push(`console: ${message.text()}`);
+                  });
+                  const response = await page.goto("http://localhost:5173/", {
+                    waitUntil: "networkidle",
+                    timeout: 30000,
+                  });
+                  if (!response || !response.ok()) {
+                    throw new Error(`${profile.name} navigation failed`);
+                  }
+                  await page.screenshot({
+                    path: path.join(evidence, "browser", `${profile.name}.png`),
+                    fullPage: true,
+                  });
+                  fs.writeFileSync(
+                    path.join(evidence, "browser", `${profile.name}.html`),
+                    await page.content(),
+                  );
+                  await context.tracing.stop({
+                    path: path.join(evidence, "browser", `${profile.name}-trace.zip`),
+                  });
+                  results.push({
+                    profile: profile.name,
+                    url: page.url(),
+                    title: await page.title(),
+                    errors,
+                  });
+                  if (errors.length) {
+                    throw new Error(`${profile.name} browser errors: ${errors.join("; ")}`);
+                  }
+                } finally {
+                  if (context) await context.close();
+                }
+              }
               fs.writeFileSync(
-                path.join(evidence, "browser", `${profile.name}.html`),
-                await page.content(),
+                path.join(evidence, "browser", "browser-results.json"),
+                JSON.stringify(results, null, 2),
               );
-              await context.tracing.stop({
-                path: path.join(evidence, "browser", `${profile.name}-trace.zip`),
-              });
-              results.push({ profile: profile.name, url: page.url(), title: await page.title(), errors });
-              await context.close();
-              if (errors.length) throw new Error(`${profile.name} browser errors: ${errors.join("; ")}`);
+              const rows = results.map(result =>
+                `<tr><td>${result.profile}</td><td>${result.url}</td><td>${result.title}</td>` +
+                `<td>${result.errors.length}</td></tr>`
+              ).join("");
+              fs.writeFileSync(
+                path.join(evidence, "browser", "browser-validation-report.html"),
+                "<!doctype html><html><head><meta charset=\"utf-8\"><title>YieldGuard browser " +
+                "validation</title></head><body><h1>Browser validation</h1><table>" +
+                "<thead><tr><th>Profile</th><th>URL</th><th>Title</th><th>Errors</th></tr></thead>" +
+                `<tbody>${rows}</tbody></table></body></html>`,
+              );
+            } finally {
+              if (browser) await browser.close();
             }
-            await browser.close();
-            fs.writeFileSync(
-              path.join(evidence, "browser", "browser-results.json"),
-              JSON.stringify(results, null, 2),
-            );
-            const rows = results.map(result =>
-              `<tr><td>${result.profile}</td><td>${result.url}</td><td>${result.title}</td>` +
-              `<td>${result.errors.length}</td></tr>`
-            ).join("");
-            fs.writeFileSync(
-              path.join(evidence, "browser", "browser-validation-report.html"),
-              "<!doctype html><html><head><meta charset=\"utf-8\"><title>YieldGuard browser " +
-              "validation</title></head><body><h1>Browser validation</h1><table>" +
-              "<thead><tr><th>Profile</th><th>URL</th><th>Title</th><th>Errors</th></tr></thead>" +
-              `<tbody>${rows}</tbody></table></body></html>`,
-            );
           })().catch(error => {
             console.error(error);
             process.exitCode = 1;
