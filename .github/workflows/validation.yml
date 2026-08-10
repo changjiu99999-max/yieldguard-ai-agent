@@ -1,0 +1,332 @@
+name: Isolated validation
+
+on:
+  push:
+    branches:
+      - validation/yg-handoff-001
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validation-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate frozen product SHA
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PRODUCT_SHA: 0fe3150ef822f13a0ef62cd06e59eedc9961d427
+      COMPOSE_PROJECT_NAME: yg-${{ github.run_id }}-${{ github.run_attempt }}
+      EVIDENCE_DIR: ${{ github.workspace }}/validation-evidence
+      POSTGRES_DB: yieldguard_validation
+      DATABASE_URL: postgresql+psycopg://yieldguard:yieldguard_dev@localhost:5432/yieldguard_validation
+      RUN_DB_TESTS: "1"
+
+    steps:
+      - name: Check out frozen product revision
+        uses: actions/checkout@v4
+        with:
+          ref: 0fe3150ef822f13a0ef62cd06e59eedc9961d427
+          persist-credentials: false
+
+      - name: Assert checked-out revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual_sha="$(git rev-parse HEAD)"
+          printf 'expected_sha=%s\nactual_sha=%s\n' "$PRODUCT_SHA" "$actual_sha"
+          test "$actual_sha" = "$PRODUCT_SHA"
+
+      - name: Set up Python 3.12 and uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Record validation metadata and tool versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$EVIDENCE_DIR"/{metadata,tests,evaluation,api,compose,browser}
+          {
+            printf 'repository=%s\n' '${{ github.repository }}'
+            printf 'trigger_ref=%s\n' '${{ github.ref }}'
+            printf 'trigger_sha=%s\n' '${{ github.sha }}'
+            printf 'product_sha=%s\n' "$PRODUCT_SHA"
+            printf 'checked_out_sha=%s\n' "$(git rev-parse HEAD)"
+            printf 'run_id=%s\n' '${{ github.run_id }}'
+            printf 'run_attempt=%s\n' '${{ github.run_attempt }}'
+            printf 'runner_os=%s\n' "$RUNNER_OS"
+            printf 'compose_project=%s\n' "$COMPOSE_PROJECT_NAME"
+            printf '%s\n' 'browser_scope=Automated Playwright evidence does not replace manual AC-080–AC-097 validation.'
+            printf 'python=%s\n' "$(python --version 2>&1)"
+            printf 'uv=%s\n' "$(uv --version)"
+            printf 'node=%s\n' "$(node --version)"
+            printf 'npm=%s\n' "$(npm --version)"
+            printf 'docker=%s\n' "$(docker --version)"
+            printf 'compose=%s\n' "$(docker compose version)"
+          } | tee "$EVIDENCE_DIR/metadata/run.txt"
+
+      - name: Install frozen Python dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv sync --all-groups --frozen
+
+      - name: Ruff lint
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv run ruff check . 2>&1 | tee "$EVIDENCE_DIR/tests/ruff-check.log"
+
+      - name: Ruff format check
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv run ruff format --check . 2>&1 | tee "$EVIDENCE_DIR/tests/ruff-format.log"
+
+      - name: Install and build frontend
+        working-directory: frontend
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci 2>&1 | tee "$EVIDENCE_DIR/tests/npm-ci.log"
+          npm run build 2>&1 | tee "$EVIDENCE_DIR/tests/frontend-build.log"
+
+      - name: Start isolated application stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker compose -p "$COMPOSE_PROJECT_NAME" up -d --build postgres redis backend frontend \
+            2>&1 | tee "$EVIDENCE_DIR/compose/up.log"
+
+      - name: Wait for service readiness
+        shell: bash
+        run: |
+          set -euo pipefail
+          wait_for() {
+            local name="$1"
+            shift
+            for attempt in $(seq 1 60); do
+              if "$@" >/dev/null 2>&1; then
+                printf '%s ready after %s attempt(s)\n' "$name" "$attempt"
+                return 0
+              fi
+              sleep 2
+            done
+            printf '%s did not become ready\n' "$name" >&2
+            return 1
+          }
+          {
+            wait_for postgres docker compose -p "$COMPOSE_PROJECT_NAME" exec -T postgres \
+              pg_isready -U yieldguard -d "$POSTGRES_DB"
+            wait_for redis docker compose -p "$COMPOSE_PROJECT_NAME" exec -T redis \
+              redis-cli ping
+            wait_for backend curl --fail --silent --show-error http://127.0.0.1:8000/health
+            wait_for frontend curl --fail --silent --show-error http://127.0.0.1:5173/
+          } 2>&1 | tee "$EVIDENCE_DIR/compose/readiness.log"
+
+      - name: Run full database-backed pytest suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +e
+          uv run pytest --junitxml="$EVIDENCE_DIR/tests/pytest-junit.xml" \
+            2>&1 | tee "$EVIDENCE_DIR/tests/pytest.log"
+          pytest_status=${PIPESTATUS[0]}
+          set -e
+          printf '%s\n' "$pytest_status" > "$EVIDENCE_DIR/tests/pytest-exit-code.txt"
+          if (( pytest_status != 0 )); then
+            exit "$pytest_status"
+          fi
+          uv run python - "$EVIDENCE_DIR/tests/pytest-junit.xml" <<'PY' \
+            | tee "$EVIDENCE_DIR/tests/pytest-junit-summary.txt"
+          import sys
+          import xml.etree.ElementTree as ET
+
+          root = ET.parse(sys.argv[1]).getroot()
+          suites = [root] if root.tag == "testsuite" else list(root.iter("testsuite"))
+          if not suites:
+              raise SystemExit("JUnit XML contains no test suite")
+          if root.tag == "testsuites" and "tests" in root.attrib:
+              tests = int(root.attrib.get("tests", 0))
+              skipped = int(root.attrib.get("skipped", 0))
+              failures = int(root.attrib.get("failures", 0))
+              errors = int(root.attrib.get("errors", 0))
+          else:
+              leaf_suites = [suite for suite in suites if not list(suite.iter("testsuite"))[1:]]
+              tests = sum(int(s.attrib.get("tests", 0)) for s in leaf_suites)
+              skipped = sum(int(s.attrib.get("skipped", 0)) for s in leaf_suites)
+              failures = sum(int(s.attrib.get("failures", 0)) for s in leaf_suites)
+              errors = sum(int(s.attrib.get("errors", 0)) for s in leaf_suites)
+          passed = tests - skipped - failures - errors
+          print(
+              f"tests={tests} passed={passed} skipped={skipped} "
+              f"failures={failures} errors={errors}"
+          )
+          expected = (34, 34, 0, 0, 0)
+          actual = (tests, passed, skipped, failures, errors)
+          if actual != expected:
+              raise SystemExit(f"expected tests/passed/skipped/failures/errors={expected}, got {actual}")
+          PY
+
+      - name: Run deterministic Golden Cases
+        shell: bash
+        env:
+          LLM_PROVIDER: deterministic
+        run: |
+          set -euo pipefail
+          set +e
+          uv run python -m evaluation.run 2>&1 | tee "$EVIDENCE_DIR/evaluation/golden-cases.log"
+          evaluation_status=${PIPESTATUS[0]}
+          set -e
+          printf '%s\n' "$evaluation_status" > "$EVIDENCE_DIR/evaluation/golden-cases-exit-code.txt"
+          if (( evaluation_status != 0 )); then
+            exit "$evaluation_status"
+          fi
+          match_count="$(grep -Fxc '12/12 evaluation cases passed' \
+            "$EVIDENCE_DIR/evaluation/golden-cases.log")"
+          printf 'exact_summary_matches=%s\n' "$match_count" \
+            | tee "$EVIDENCE_DIR/evaluation/golden-cases-assertion.txt"
+          test "$match_count" = 1
+
+      - name: Probe required API endpoints
+        shell: bash
+        run: |
+          set -euo pipefail
+          probe() {
+            local name="$1" expected="$2" method="$3" url="$4" data="${5:-}"
+            local body="$EVIDENCE_DIR/api/${name}.json"
+            local status
+            if [[ "$method" == POST ]]; then
+              status="$(curl --silent --show-error --output "$body" --write-out '%{http_code}' \
+                --request POST --header 'Content-Type: application/json' --data "$data" "$url")"
+            else
+              status="$(curl --silent --show-error --output "$body" --write-out '%{http_code}' "$url")"
+            fi
+            printf '%s %s %s -> %s (expected %s)\n' "$method" "$url" "$name" "$status" "$expected" \
+              | tee -a "$EVIDENCE_DIR/api/statuses.txt"
+            test "$status" = "$expected"
+          }
+          probe health 200 GET http://127.0.0.1:8000/health
+          probe analyze 200 POST http://127.0.0.1:8000/api/v1/analyze \
+            '{"query":"Investigate the yield loss in LOT-000901"}'
+          probe quality-context 200 GET \
+            http://127.0.0.1:8000/api/v1/lots/LOT-000901/quality-context
+          probe data-summary 200 GET http://127.0.0.1:8000/api/v1/data/summary
+          probe defect-analysis 200 GET \
+            http://127.0.0.1:8000/api/v1/lots/LOT-000901/defect-analysis
+          probe missing-lot 404 GET \
+            http://127.0.0.1:8000/api/v1/lots/LOT-DOES-NOT-EXIST/quality-context
+
+      - name: Run ephemeral pinned Playwright browser validation
+        shell: bash
+        run: |
+          set -euo pipefail
+          browser_runner="$RUNNER_TEMP/yieldguard-browser-validation"
+          mkdir -p "$browser_runner"
+          cd "$browser_runner"
+          npm install --no-save --package-lock=false playwright@1.54.2 \
+            2>&1 | tee "$EVIDENCE_DIR/browser/playwright-install.log"
+          npx playwright install --with-deps chromium \
+            2>&1 | tee "$EVIDENCE_DIR/browser/playwright-browser-install.log"
+          cat > browser-validation.cjs <<'JS'
+          const { chromium, devices } = require("playwright");
+          const fs = require("fs");
+          const path = require("path");
+
+          (async () => {
+            const evidence = process.env.EVIDENCE_DIR;
+            const browser = await chromium.launch();
+            const results = [];
+            for (const profile of [
+              { name: "desktop", options: { viewport: { width: 1440, height: 1000 } } },
+              { name: "mobile", options: devices["iPhone 13"] },
+            ]) {
+              const context = await browser.newContext(profile.options);
+              await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
+              const page = await context.newPage();
+              const errors = [];
+              page.on("pageerror", error => errors.push(`pageerror: ${error.message}`));
+              page.on("console", message => {
+                if (message.type() === "error") errors.push(`console: ${message.text()}`);
+              });
+              const response = await page.goto("http://127.0.0.1:5173/", {
+                waitUntil: "networkidle",
+                timeout: 30000,
+              });
+              if (!response || !response.ok()) throw new Error(`${profile.name} navigation failed`);
+              await page.screenshot({
+                path: path.join(evidence, "browser", `${profile.name}.png`),
+                fullPage: true,
+              });
+              fs.writeFileSync(
+                path.join(evidence, "browser", `${profile.name}.html`),
+                await page.content(),
+              );
+              await context.tracing.stop({
+                path: path.join(evidence, "browser", `${profile.name}-trace.zip`),
+              });
+              results.push({ profile: profile.name, url: page.url(), title: await page.title(), errors });
+              await context.close();
+              if (errors.length) throw new Error(`${profile.name} browser errors: ${errors.join("; ")}`);
+            }
+            await browser.close();
+            fs.writeFileSync(
+              path.join(evidence, "browser", "browser-results.json"),
+              JSON.stringify(results, null, 2),
+            );
+            const rows = results.map(result =>
+              `<tr><td>${result.profile}</td><td>${result.url}</td><td>${result.title}</td>` +
+              `<td>${result.errors.length}</td></tr>`
+            ).join("");
+            fs.writeFileSync(
+              path.join(evidence, "browser", "browser-validation-report.html"),
+              "<!doctype html><html><head><meta charset=\"utf-8\"><title>YieldGuard browser " +
+              "validation</title></head><body><h1>Browser validation</h1><table>" +
+              "<thead><tr><th>Profile</th><th>URL</th><th>Title</th><th>Errors</th></tr></thead>" +
+              `<tbody>${rows}</tbody></table></body></html>`,
+            );
+          })().catch(error => {
+            console.error(error);
+            process.exitCode = 1;
+          });
+          JS
+          node browser-validation.cjs 2>&1 | tee "$EVIDENCE_DIR/browser/browser-validation.log"
+
+      - name: Collect Compose evidence
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          mkdir -p "$EVIDENCE_DIR/compose"
+          docker compose -p "$COMPOSE_PROJECT_NAME" ps --all \
+            > "$EVIDENCE_DIR/compose/ps.txt" 2>&1
+          docker compose -p "$COMPOSE_PROJECT_NAME" logs --no-color --timestamps \
+            > "$EVIDENCE_DIR/compose/logs.txt" 2>&1
+
+      - name: Upload validation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: validation-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: validation-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Clean up isolated Compose project
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          docker compose -p "$COMPOSE_PROJECT_NAME" down -v --remove-orphans
