@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      PRODUCT_SHA: 0fe3150ef822f13a0ef62cd06e59eedc9961d427
+      PRODUCT_SHA: ba182920b459be88660e0c451d9c27c7a48b3f70
       COMPOSE_PROJECT_NAME: yg-${{ github.run_id }}-${{ github.run_attempt }}
       EVIDENCE_DIR: ${{ github.workspace }}/validation-evidence
       POSTGRES_DB: yieldguard_validation
@@ -29,7 +29,7 @@ jobs:
       - name: Check out frozen product revision
         uses: actions/checkout@v4
         with:
-          ref: 0fe3150ef822f13a0ef62cd06e59eedc9961d427
+          ref: ba182920b459be88660e0c451d9c27c7a48b3f70
           persist-credentials: false
 
       - name: Assert checked-out revision
