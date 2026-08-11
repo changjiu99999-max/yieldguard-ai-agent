@@ -418,6 +418,23 @@ onBeforeUnmount(() => activeLotRequestController?.abort());
     <section ref="lotSummarySection" class="data-section">
       <p class="section-kicker">生产批次信息</p>
       <h3>批次基本信息</h3>
+      <p
+        v-if="
+          !loadingLot &&
+          !lotError &&
+          defectAnalysis &&
+          defectAnalysis.lot_id === qualityContext.lot.lot_id
+        "
+        class="promoted-defect-summary"
+      >
+        <span>主要缺陷：</span><strong
+          v-if="defectAnalysis.total_defect_quantity > 0 && defectAnalysis.top_defect"
+        >
+          {{ labelFor(defectTypeLabels, defectAnalysis.top_defect.defect_type) }} ·
+          {{ formatNumber(defectAnalysis.top_defect.quantity) }}件 ·
+          {{ formatPercent(defectAnalysis.top_defect.percentage) }}
+        </strong><strong v-else>暂无已记录缺陷</strong>
+      </p>
       <dl class="lot-summary-grid">
         <div v-for="field in lotSummaryFields" :key="field.key">
           <dt>{{ field.label }}</dt>
